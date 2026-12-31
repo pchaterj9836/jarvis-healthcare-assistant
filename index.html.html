@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS | Healthcare AI Assistant</title>
+<style>
+  :root { color-scheme: dark; --bg:#07111f; --panel:#101e31; --line:#263b56; --cyan:#55d8f2; --text:#edf6ff; --muted:#9eb2c9; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(circle at 50% 0%,#163553 0,#07111f 48%); color:var(--text); font:16px/1.5 Arial,sans-serif; display:flex; justify-content:center; padding:24px; }
+  .app { width:min(900px,100%); min-height:calc(100vh - 48px); display:flex; flex-direction:column; background:rgba(12,25,42,.92); border:1px solid var(--line); border-radius:22px; overflow:hidden; box-shadow:0 20px 70px #0008; }
+  header { padding:22px 26px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:15px; }
+  .orb { width:48px;height:48px;border-radius:50%; border:2px solid var(--cyan); box-shadow:0 0 22px #55d8f255,inset 0 0 16px #55d8f233; display:grid;place-items:center;color:var(--cyan);font-weight:bold;letter-spacing:1px; }
+  h1 { font-size:21px;margin:0;letter-spacing:2px; } header p { margin:2px 0 0;color:var(--muted);font-size:13px; }
+  .status { margin-left:auto; color:#8de3b1; font-size:12px; }
+  main { flex:1; padding:24px; display:flex; flex-direction:column; gap:16px; overflow:auto; }
+  .welcome { text-align:center; margin:20px auto 4px; max-width:580px; }
+  .welcome .bigorb { margin:0 auto 18px;width:112px;height:112px;border:1px solid var(--cyan);border-radius:50%;display:grid;place-items:center;color:var(--cyan);font-size:28px;box-shadow:0 0 35px #55d8f233,inset 0 0 25px #55d8f222; }
+  .welcome h2 { margin:0 0 8px;font-size:25px; } .welcome p { color:var(--muted);margin:0; }
+  .msg { max-width:82%;padding:13px 16px;border:1px solid var(--line);border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere; }
+  .user { align-self:flex-end;background:#123653;border-color:#286183; }
+  .bot { align-self:flex-start;background:#122238; }
+  .error { color:#ffb6b6;border-color:#814444; }
+  .composer { padding:18px 20px 12px;border-top:1px solid var(--line); }
+  .inputrow { display:flex;gap:10px;align-items:center; }
+  input { min-width:0;flex:1;padding:15px 16px;border-radius:14px;border:1px solid var(--line);background:#081525;color:var(--text);font-size:16px;outline:none; }
+  button { border:1px solid #31718c;background:#123d56;color:white;padding:13px 16px;border-radius:13px;cursor:pointer;font-size:15px; }
+  button:hover { background:#19516f; } button:disabled { opacity:.5;cursor:wait; }
+  #mic.listening { background:#782f45;border-color:#ff8da8;box-shadow:0 0 18px #ff8da855; }
+  .tools { display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap; }
+  .tools label,.note { color:var(--muted);font-size:12px; }
+  .note { padding:0 20px 16px; }
+  @media(max-width:600px){body{padding:0}.app{min-height:100vh;border-radius:0}.msg{max-width:94%}header{padding:17px}.status{display:none}main{padding:16px}.composer{padding:14px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="orb">J</div>
+    <div><h1>JARVIS</h1><p>Healthcare AI Assistant</p><p style="color:#55d8f2;font-size:12px;margin-top:5px;letter-spacing:.4px">Created by Partha Chatterjee</p></div>
+    <div class="status">● Connected interface</div>
+  </header>
+  <main id="messages" aria-live="polite">
+    <div class="welcome" id="welcome">
+      <div class="bigorb">J</div>
+      <h2>Hello! I am JARVIS.</h2>
+      <p>Your healthcare information assistant. Type a question or use the microphone to speak.</p>
+    </div>
+  </main>
+  <section class="composer">
+    <div class="inputrow">
+      <input id="question" type="text" placeholder="Ask JARVIS a healthcare question…" autocomplete="off">
+      <button id="send">Send</button>
+      <button id="mic" title="Speak to JARVIS">🎙️</button>
+    </div>
+    <div class="tools">
+      <label><input id="speakReplies" type="checkbox" checked style="width:auto;vertical-align:middle"> Read JARVIS replies aloud</label>
+      <button id="stopVoice" type="button">Stop voice</button>
+      <span class="note" id="voiceStatus">Voice input works best in Google Chrome.</span>
+    </div>
+  </section>
+  <div class="note">Created by Partha Chatterjee · For general information only. JARVIS does not diagnose conditions or prescribe treatment. Do not enter patient-identifiable information.</div>
+</div>
+<script>
+const CHAT_URL = "https://partha-n8n.app.n8n.cloud/webhook/0fb65869-f8b2-4066-b514-3d4213842c76/chat";
+const messages = document.getElementById('messages');
+const input = document.getElementById('question');
+const sendBtn = document.getElementById('send');
+const micBtn = document.getElementById('mic');
+const voiceStatus = document.getElementById('voiceStatus');
+const speakReplies = document.getElementById('speakReplies');
+let sessionId = sessionStorage.getItem('jarvisSessionId');
+if (!sessionId) {
+  sessionId = (crypto.randomUUID ? crypto.randomUUID().replaceAll('-', '') : String(Date.now()) + Math.random().toString(16).slice(2));
+  sessionStorage.setItem('jarvisSessionId', sessionId);
+}
+function escapeHTML(value) {
+  return value.replace(/[&<>"']/g, ch => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[ch]);
+}
+function renderMarkdown(text) {
+  // Escape first so model output is displayed as text, not executable HTML.
+  let safe = escapeHTML(text);
+  // Make Markdown links clickable only when they use http(s).
+  safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  safe = safe.replace(/__(.+?)__/g, '<strong>$1</strong>');
+  safe = safe.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  safe = safe.replace(/_(.+?)_/g, '<em>$1</em>');
+  safe = safe.replace(/^###\s+(.+)$/gm, '<strong>$1</strong>');
+  safe = safe.replace(/^##\s+(.+)$/gm, '<strong>$1</strong>');
+  safe = safe.replace(/^#\s+(.+)$/gm, '<strong>$1</strong>');
+  safe = safe.replace(/^- (.+)$/gm, '• $1');
+  safe = safe.replace(/^\*\s+(.+)$/gm, '• $1');
+  return safe.replace(/\n/g, '<br>');
+}
+function plainTextForSpeech(text) {
+  return text
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*(.*?)\*/g, '$1')
+    .replace(/_(.*?)_/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function addMessage(text, who, isError=false) {
+  document.getElementById('welcome')?.remove();
+  const el = document.createElement('div');
+  el.className = 'msg ' + who + (isError ? ' error' : '');
+  if (who === 'bot' && !isError) el.innerHTML = renderMarkdown(text);
+  else el.textContent = text;
+  messages.appendChild(el);
+  messages.scrollTop = messages.scrollHeight;
+  return el;
+}
+function extractReply(data) {
+  if (typeof data === 'string') return data;
+  if (Array.isArray(data)) {
+    for (const item of data) {
+      const found = extractReply(item);
+      if (found) return found;
+    }
+  }
+  if (data && typeof data === 'object') {
+    if (typeof data.output === 'string') return data.output;
+    if (typeof data.text === 'string') return data.text;
+    if (typeof data.response === 'string') return data.response;
+    if (typeof data.message === 'string') return data.message;
+    if (data.json) return extractReply(data.json);
+    if (data.body) return extractReply(data.body);
+    if (data.choices?.[0]?.message?.content) return data.choices[0].message.content;
+  }
+  return '';
+}
+function speak(text) {
+  if (!('speechSynthesis' in window) || !speakReplies.checked) return;
+  window.speechSynthesis.cancel();
+  const cleanText = plainTextForSpeech(text);
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  utterance.lang = 'en-IN';
+  utterance.rate = 1;
+  window.speechSynthesis.speak(utterance);
+}
+async function sendMessage() {
+  const question = input.value.trim();
+  if (!question || sendBtn.disabled) return;
+  addMessage(question, 'user');
+  input.value = '';
+  sendBtn.disabled = true;
+  const pending = addMessage('JARVIS is thinking…', 'bot');
+  try {
+    const response = await fetch(CHAT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'sendMessage', sessionId, chatInput: question })
+    });
+    const raw = await response.text();
+    if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + raw.slice(0, 300));
+    let data;
+    try { data = JSON.parse(raw); } catch { data = raw; }
+    const answer = extractReply(data);
+    if (!answer) throw new Error('The workflow responded, but I could not identify the reply text. Response: ' + raw.slice(0, 400));
+    pending.textContent = answer;
+    speak(answer);
+  } catch (err) {
+    pending.classList.add('error');
+    pending.textContent = 'I could not reach JARVIS. Please check that the workflow is published and that Allowed Origins (CORS) permits this webpage. Details: ' + err.message;
+  } finally {
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+sendBtn.addEventListener('click', sendMessage);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+document.getElementById('stopVoice').addEventListener('click', () => {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+});
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition;
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = 'en-IN';
+  recognition.interimResults = false;
+  recognition.continuous = false;
+  recognition.onstart = () => { micBtn.classList.add('listening'); voiceStatus.textContent = 'Listening… speak now.'; };
+  recognition.onend = () => { micBtn.classList.remove('listening'); if (voiceStatus.textContent === 'Listening… speak now.') voiceStatus.textContent = 'Voice input works best in Google Chrome.'; };
+  recognition.onerror = e => { voiceStatus.textContent = 'Microphone issue: ' + e.error + '. Check Chrome microphone permission.'; };
+  recognition.onresult = e => { input.value = e.results[0][0].transcript; sendMessage(); };
+  micBtn.addEventListener('click', () => { try { recognition.start(); } catch(e) { voiceStatus.textContent = 'Microphone is already listening.'; } });
+} else {
+  micBtn.disabled = true;
+  voiceStatus.textContent = 'Speech recognition is not supported in this browser. Please use a recent version of Chrome.';
+}
+</script>
+</body>
+</html>
