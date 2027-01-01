@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -37,9 +38,14 @@
 <div class="app">
   <header>
     <div class="orb">J</div>
-    <div><h1>JARVIS</h1><p>Healthcare AI Assistant</p><p style="color:#55d8f2;font-size:12px;margin-top:5px;letter-spacing:.4px">Created by Partha Chatterjee</p></div>
+    <div>
+      <h1>JARVIS</h1>
+      <p>Healthcare AI Assistant</p>
+      <p style="color:#55d8f2;font-size:12px;margin-top:5px;letter-spacing:.4px">Created by Partha Chatterjee</p>
+    </div>
     <div class="status">● Connected interface</div>
   </header>
+
   <main id="messages" aria-live="polite">
     <div class="welcome" id="welcome">
       <div class="bigorb">J</div>
@@ -47,6 +53,7 @@
       <p>Your healthcare information assistant. Type a question or use the microphone to speak.</p>
     </div>
   </main>
+
   <section class="composer">
     <div class="inputrow">
       <input id="question" type="text" placeholder="Ask JARVIS a healthcare question…" autocomplete="off">
@@ -59,32 +66,39 @@
       <span class="note" id="voiceStatus">Voice input works best in Google Chrome.</span>
     </div>
   </section>
+
   <div class="note">Created by Partha Chatterjee · For general information only. JARVIS does not diagnose conditions or prescribe treatment. Do not enter patient-identifiable information.</div>
 </div>
+
 <script>
 const CHAT_URL = "https://partha-n8n.app.n8n.cloud/webhook/0fb65869-f8b2-4066-b514-3d4213842c76/chat";
+
 const messages = document.getElementById('messages');
 const input = document.getElementById('question');
 const sendBtn = document.getElementById('send');
 const micBtn = document.getElementById('mic');
 const voiceStatus = document.getElementById('voiceStatus');
 const speakReplies = document.getElementById('speakReplies');
+
 let sessionId = sessionStorage.getItem('jarvisSessionId');
+
 if (!sessionId) {
   sessionId = (crypto.randomUUID ? crypto.randomUUID().replaceAll('-', '') : String(Date.now()) + Math.random().toString(16).slice(2));
   sessionStorage.setItem('jarvisSessionId', sessionId);
 }
+
 function escapeHTML(value) {
   return value.replace(/[&<>"']/g, ch => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
   })[ch]);
 }
+
 function renderMarkdown(text) {
-  // Escape first so model output is displayed as text, not executable HTML.
   let safe = escapeHTML(text);
-  // Make Markdown links clickable only when they use http(s).
+
   safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
   safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   safe = safe.replace(/__(.+?)__/g, '<strong>$1</strong>');
   safe = safe.replace(/\*(.+?)\*/g, '<em>$1</em>');
@@ -94,8 +108,10 @@ function renderMarkdown(text) {
   safe = safe.replace(/^#\s+(.+)$/gm, '<strong>$1</strong>');
   safe = safe.replace(/^- (.+)$/gm, '• $1');
   safe = safe.replace(/^\*\s+(.+)$/gm, '• $1');
+
   return safe.replace(/\n/g, '<br>');
 }
+
 function plainTextForSpeech(text) {
   return text
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
@@ -110,24 +126,35 @@ function plainTextForSpeech(text) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
 function addMessage(text, who, isError=false) {
   document.getElementById('welcome')?.remove();
+
   const el = document.createElement('div');
   el.className = 'msg ' + who + (isError ? ' error' : '');
-  if (who === 'bot' && !isError) el.innerHTML = renderMarkdown(text);
-  else el.textContent = text;
+
+  if (who === 'bot' && !isError) {
+    el.innerHTML = renderMarkdown(text);
+  } else {
+    el.textContent = text;
+  }
+
   messages.appendChild(el);
   messages.scrollTop = messages.scrollHeight;
+
   return el;
 }
+
 function extractReply(data) {
   if (typeof data === 'string') return data;
+
   if (Array.isArray(data)) {
     for (const item of data) {
       const found = extractReply(item);
       if (found) return found;
     }
   }
+
   if (data && typeof data === 'object') {
     if (typeof data.output === 'string') return data.output;
     if (typeof data.text === 'string') return data.text;
@@ -137,63 +164,153 @@ function extractReply(data) {
     if (data.body) return extractReply(data.body);
     if (data.choices?.[0]?.message?.content) return data.choices[0].message.content;
   }
+
   return '';
 }
+
+// FEMALE VOICE PREFERENCE
 function speak(text) {
   if (!('speechSynthesis' in window) || !speakReplies.checked) return;
+
   window.speechSynthesis.cancel();
+
   const cleanText = plainTextForSpeech(text);
   const utterance = new SpeechSynthesisUtterance(cleanText);
+
+  const voices = window.speechSynthesis.getVoices();
+
+  // Prefer a female-sounding English voice if installed
+  const femaleVoice = voices.find(v =>
+    /female|zira|samantha|heera/i.test(v.name) &&
+    v.lang.toLowerCase().startsWith('en')
+  );
+
+  if (femaleVoice) {
+    utterance.voice = femaleVoice;
+  } else {
+    // Fallback to Indian English, if available
+    const indianVoice = voices.find(v =>
+      v.lang.toLowerCase() === 'en-in'
+    );
+
+    if (indianVoice) {
+      utterance.voice = indianVoice;
+    }
+  }
+
   utterance.lang = 'en-IN';
-  utterance.rate = 1;
+  utterance.rate = 0.95;
+  utterance.pitch = 1.15;
+
   window.speechSynthesis.speak(utterance);
 }
+
 async function sendMessage() {
   const question = input.value.trim();
+
   if (!question || sendBtn.disabled) return;
+
   addMessage(question, 'user');
   input.value = '';
   sendBtn.disabled = true;
+
   const pending = addMessage('JARVIS is thinking…', 'bot');
+
   try {
     const response = await fetch(CHAT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sendMessage', sessionId, chatInput: question })
+      body: JSON.stringify({
+        action: 'sendMessage',
+        sessionId,
+        chatInput: question
+      })
     });
+
     const raw = await response.text();
-    if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + raw.slice(0, 300));
+
+    if (!response.ok) {
+      throw new Error('HTTP ' + response.status + ': ' + raw.slice(0, 300));
+    }
+
     let data;
-    try { data = JSON.parse(raw); } catch { data = raw; }
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = raw;
+    }
+
     const answer = extractReply(data);
-    if (!answer) throw new Error('The workflow responded, but I could not identify the reply text. Response: ' + raw.slice(0, 400));
+
+    if (!answer) {
+      throw new Error('The workflow responded, but I could not identify the reply text. Response: ' + raw.slice(0, 400));
+    }
+
     pending.textContent = answer;
     speak(answer);
+
   } catch (err) {
     pending.classList.add('error');
     pending.textContent = 'I could not reach JARVIS. Please check that the workflow is published and that Allowed Origins (CORS) permits this webpage. Details: ' + err.message;
+
   } finally {
     sendBtn.disabled = false;
     input.focus();
   }
 }
+
 sendBtn.addEventListener('click', sendMessage);
-input.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
-document.getElementById('stopVoice').addEventListener('click', () => {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendMessage();
 });
+
+document.getElementById('stopVoice').addEventListener('click', () => {
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+});
+
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition;
+
 if (SpeechRecognition) {
   recognition = new SpeechRecognition();
   recognition.lang = 'en-IN';
   recognition.interimResults = false;
   recognition.continuous = false;
-  recognition.onstart = () => { micBtn.classList.add('listening'); voiceStatus.textContent = 'Listening… speak now.'; };
-  recognition.onend = () => { micBtn.classList.remove('listening'); if (voiceStatus.textContent === 'Listening… speak now.') voiceStatus.textContent = 'Voice input works best in Google Chrome.'; };
-  recognition.onerror = e => { voiceStatus.textContent = 'Microphone issue: ' + e.error + '. Check Chrome microphone permission.'; };
-  recognition.onresult = e => { input.value = e.results[0][0].transcript; sendMessage(); };
-  micBtn.addEventListener('click', () => { try { recognition.start(); } catch(e) { voiceStatus.textContent = 'Microphone is already listening.'; } });
+
+  recognition.onstart = () => {
+    micBtn.classList.add('listening');
+    voiceStatus.textContent = 'Listening… speak now.';
+  };
+
+  recognition.onend = () => {
+    micBtn.classList.remove('listening');
+
+    if (voiceStatus.textContent === 'Listening… speak now.') {
+      voiceStatus.textContent = 'Voice input works best in Google Chrome.';
+    }
+  };
+
+  recognition.onerror = e => {
+    voiceStatus.textContent = 'Microphone issue: ' + e.error + '. Check Chrome microphone permission.';
+  };
+
+  recognition.onresult = e => {
+    input.value = e.results[0][0].transcript;
+    sendMessage();
+  };
+
+  micBtn.addEventListener('click', () => {
+    try {
+      recognition.start();
+    } catch(e) {
+      voiceStatus.textContent = 'Microphone is already listening.';
+    }
+  });
+
 } else {
   micBtn.disabled = true;
   voiceStatus.textContent = 'Speech recognition is not supported in this browser. Please use a recent version of Chrome.';
